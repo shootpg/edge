@@ -1,0 +1,14 @@
+{
+	"admin/status/edge-agent": {
+		"title": "智能网关 Edge",
+		"order": 8,
+		"action": {
+			"type": "view",
+			"path": "status/edge-agent"
+		},
+		"depends": {
+			"acl": [ "luci-app-edge-agent" ],
+			"fs": { "/usr/libexec/edge-agent-fast-status": "executable" }
+		}
+	}
+}

@@ -1,0 +1,56 @@
+{
+  "device": {
+    "device_id": "2k0300-99pai-v160",
+    "team_name": "smart-gateway-team",
+    "lan_interface": "lan",
+    "wan_interface": "wan",
+    "wifi_device": "phy0-ap0",
+    "eth_device": "eth0"
+  },
+  "mqtt": {
+    "host": "192.0.2.20",
+    "port": 1883,
+    "client_id": "2k0300-edge-agent-board",
+    "keepalive": 60,
+    "command_topic": "2k0300/edge/commands",
+    "response_topic": "2k0300/edge/responses",
+    "telemetry_topic": "2k0300/edge/telemetry"
+  },
+  "runtime": {
+    "dry_run": true,
+    "command_timeout_sec": 5.0,
+    "telemetry_interval_sec": 10.0,
+    "log_path": "/tmp/edge-agent/commands.jsonl",
+    "blacklist_state_path": "/tmp/edge-agent/blacklist.json",
+    "telemetry_state_path": "/tmp/edge-agent/telemetry.json"
+  },
+  "device_monitor": {
+    "enabled": false,
+    "grace_sec": 90.0,
+    "poll_interval_sec": 30.0,
+    "watch_all": true,
+    "watched_macs": [],
+    "notify_targets": [],
+    "state_path": "/tmp/edge-agent/device-monitor.json",
+    "events_path": "/tmp/edge-agent/device-events.jsonl"
+  },
+  "hardware_monitor": {
+    "enabled": false,
+    "poll_interval_sec": 5.0,
+    "ds18b20_gpio": 88,
+    "relay_gpio": 89,
+    "led_gpio": 83,
+    "alarm_gpio": 73,
+    "fan_on_temp_milli_c": 35000,
+    "fan_off_temp_milli_c": 35000,
+    "alarm_on_temp_milli_c": 35000,
+    "alarm_off_temp_milli_c": 35000,
+    "control_enabled": false,
+    "mode": "auto",
+    "temp_reader": "auto",
+    "kernel_w1_glob": "/sys/bus/w1/devices/28-*",
+    "helper_path": "/usr/bin/edge-hardware-helper",
+    "state_path": "/tmp/edge-agent/hardware-status.json",
+    "events_path": "/tmp/edge-agent/hardware-events.jsonl"
+  }
+}

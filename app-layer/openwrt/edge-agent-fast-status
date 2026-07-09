@@ -1,0 +1,120 @@
+#!/bin/sh
+set -eu
+
+CONFIG_PATH="${CONFIG_PATH:-/etc/edge-agent/config.json}"
+BLACKLIST_PATH="${BLACKLIST_PATH:-/tmp/edge-agent/blacklist.json}"
+LOG_PATH="${LOG_PATH:-/tmp/edge-agent/commands.jsonl}"
+TELEMETRY_PATH="${TELEMETRY_PATH:-/tmp/edge-agent/telemetry.json}"
+DEVICE_MONITOR_STATE_PATH="${DEVICE_MONITOR_STATE_PATH:-/tmp/edge-agent/device-monitor.json}"
+DEVICE_MONITOR_EVENTS_PATH="${DEVICE_MONITOR_EVENTS_PATH:-/tmp/edge-agent/device-events.jsonl}"
+HARDWARE_MONITOR_STATE_PATH="${HARDWARE_MONITOR_STATE_PATH:-/tmp/edge-agent/hardware-status.json}"
+HARDWARE_MONITOR_EVENTS_PATH="${HARDWARE_MONITOR_EVENTS_PATH:-/tmp/edge-agent/hardware-events.jsonl}"
+TAIL="${1:-5}"
+
+json_get() {
+	jsonfilter -i "$CONFIG_PATH" -e "$1" 2>/dev/null || true
+}
+
+json_file_or_empty_object() {
+	if [ -s "$1" ]; then
+		cat "$1"
+	else
+		printf '{}'
+	fi
+}
+
+jsonl_tail_array() {
+	if [ ! -s "$LOG_PATH" ]; then
+		printf '[]'
+		return
+	fi
+
+	printf '['
+	first=1
+	tail -n "$TAIL" "$LOG_PATH" | while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		duration="$(printf '%s' "$line" | sed -n 's/.*"duration_ms": \([0-9.][0-9.]*\).*/\1/p')"
+		logged_at="$(printf '%s' "$line" | sed -n 's/.*"logged_at": \([0-9.][0-9.]*\).*/\1/p')"
+		command="$(printf '%s' "$line" | sed -n 's/.*"command": "\([^"]*\)".*/\1/p')"
+		ip_addr="$(printf '%s' "$line" | sed -n 's/.*"ip": "\([^"]*\)".*/\1/p')"
+		request_id="$(printf '%s' "$line" | sed -n 's/.*"request_id": "\([^"]*\)".*/\1/p')"
+		ok=false
+		mode="-"
+		printf '%s' "$line" | grep -q '"ok": true' && ok=true
+		printf '%s' "$line" | grep -q '"skipped": false' && mode="真实执行"
+		printf '%s' "$line" | grep -q '"skipped": true' && mode="模拟执行"
+
+		[ "$first" = 1 ] || printf ','
+		first=0
+		printf '{"logged_at":%s,"duration_ms":%s,"mode":"%s","request":{"command":"%s","args":{"ip":"%s"},"request_id":"%s"},"response":{"ok":%s,"command":"%s","request_id":"%s"}}' \
+			"${logged_at:-0}" "${duration:-0}" "$mode" "$command" "$ip_addr" "$request_id" "$ok" "$command" "$request_id"
+	done
+	printf ']'
+}
+
+dry_run="$(json_get '@.runtime.dry_run')"
+[ "$dry_run" = "false" ] || dry_run="true"
+
+device_id="$(json_get '@.device.device_id')"
+team_name="$(json_get '@.device.team_name')"
+telemetry_interval="$(json_get '@.runtime.telemetry_interval_sec')"
+telemetry_path="$(json_get '@.runtime.telemetry_state_path')"
+[ -n "$telemetry_path" ] && TELEMETRY_PATH="$telemetry_path"
+device_monitor_enabled="$(json_get '@.device_monitor.enabled')"
+[ "$device_monitor_enabled" = "true" ] || device_monitor_enabled="false"
+device_monitor_state_path="$(json_get '@.device_monitor.state_path')"
+device_monitor_events_path="$(json_get '@.device_monitor.events_path')"
+[ -n "$device_monitor_state_path" ] && DEVICE_MONITOR_STATE_PATH="$device_monitor_state_path"
+[ -n "$device_monitor_events_path" ] && DEVICE_MONITOR_EVENTS_PATH="$device_monitor_events_path"
+hardware_monitor_enabled="$(json_get '@.hardware_monitor.enabled')"
+[ "$hardware_monitor_enabled" = "true" ] || hardware_monitor_enabled="false"
+hardware_monitor_state_path="$(json_get '@.hardware_monitor.state_path')"
+hardware_monitor_events_path="$(json_get '@.hardware_monitor.events_path')"
+[ -n "$hardware_monitor_state_path" ] && HARDWARE_MONITOR_STATE_PATH="$hardware_monitor_state_path"
+[ -n "$hardware_monitor_events_path" ] && HARDWARE_MONITOR_EVENTS_PATH="$hardware_monitor_events_path"
+
+telemetry_last_ts=""
+telemetry_age=null
+telemetry_stale=true
+telemetry_stale_after="$(awk -v interval="${telemetry_interval:-30}" 'BEGIN { stale = interval * 3; if (stale < 30) stale = 30; printf "%.0f", stale }')"
+if [ -s "$TELEMETRY_PATH" ]; then
+	telemetry_last_ts="$(jsonfilter -i "$TELEMETRY_PATH" -e '@.written_at' 2>/dev/null || true)"
+	[ -n "$telemetry_last_ts" ] || telemetry_last_ts="$(jsonfilter -i "$TELEMETRY_PATH" -e '@.timestamp' 2>/dev/null || true)"
+	if [ -n "$telemetry_last_ts" ]; then
+		now="$(date +%s)"
+		telemetry_age="$(awk -v now="$now" -v ts="$telemetry_last_ts" 'BEGIN { age = now - ts; if (age < 0) age = 0; printf "%.0f", age }')"
+		if awk -v age="$telemetry_age" -v stale="$telemetry_stale_after" 'BEGIN { exit !(age <= stale) }'; then
+			telemetry_stale=false
+		fi
+	fi
+fi
+
+if /etc/init.d/edge-agent status >/dev/null 2>&1; then
+	running=true
+else
+	running=false
+fi
+
+cat <<EOF
+{
+  "device_id": "${device_id:-2k0300-edge-agent}",
+  "team_name": "${team_name:-smart-gateway-team}",
+  "service": {
+    "running": $running,
+    "telemetry_last_ts": ${telemetry_last_ts:-null},
+    "telemetry_age_sec": $telemetry_age,
+    "telemetry_stale": $telemetry_stale,
+    "telemetry_stale_after_sec": $telemetry_stale_after
+  },
+  "runtime": {
+    "dry_run": $dry_run,
+    "telemetry_interval_sec": ${telemetry_interval:-30},
+    "blacklist_state_path": "$BLACKLIST_PATH",
+    "log_path": "$LOG_PATH"
+  },
+  "blacklist": $(json_file_or_empty_object "$BLACKLIST_PATH"),
+  "device_monitor": $(if [ -s "$DEVICE_MONITOR_STATE_PATH" ]; then cat "$DEVICE_MONITOR_STATE_PATH"; else printf '{"enabled":%s,"running":false,"state_path":"%s","events_path":"%s","recent_events":[]}' "$device_monitor_enabled" "$DEVICE_MONITOR_STATE_PATH" "$DEVICE_MONITOR_EVENTS_PATH"; fi),
+  "hardware_monitor": $(if [ -s "$HARDWARE_MONITOR_STATE_PATH" ]; then cat "$HARDWARE_MONITOR_STATE_PATH"; else printf '{"enabled":%s,"running":false,"state_path":"%s","events_path":"%s","recent_events":[]}' "$hardware_monitor_enabled" "$HARDWARE_MONITOR_STATE_PATH" "$HARDWARE_MONITOR_EVENTS_PATH"; fi),
+  "recent_commands": $(jsonl_tail_array)
+}
+EOF

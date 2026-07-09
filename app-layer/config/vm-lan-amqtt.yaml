@@ -1,0 +1,9 @@
+listeners:
+  default:
+    type: tcp
+    bind: 192.0.2.20:1883
+auth:
+  allow-anonymous: true
+topic-check:
+  enabled: false
+sys_interval: 20

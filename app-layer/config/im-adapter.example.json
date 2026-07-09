@@ -1,0 +1,53 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8090,
+    "webhook_path": "/onebot"
+  },
+  "onebot": {
+    "api_base": "http://127.0.0.1:3000",
+    "access_token": "",
+    "dry_run_reply": true
+  },
+  "qqbot": {
+    "webhook_path": "/qqbot",
+    "app_id": "",
+    "app_secret": "",
+    "api_base": "https://api.sgroup.qq.com",
+    "token_url": "https://bots.qq.com/app/getAppAccessToken",
+    "dry_run_reply": true
+  },
+  "auth": {
+    "allow_all": true,
+    "allowed_users": [],
+    "allowed_groups": [],
+    "require_prefix": false,
+    "prefixes": ["/edge", "网关"],
+    "control_requires_confirm": true,
+    "confirm_timeout_sec": 120
+  },
+  "backend": {
+    "mode": "edge_mqtt",
+    "openclaw_config": "config/openclaw-adapter.local.json",
+    "mqtt_host": "192.0.2.20",
+    "mqtt_port": 1883,
+    "timeout_sec": 12.0
+  },
+  "notifications": {
+    "enabled": false,
+    "poll_interval_sec": 30.0,
+    "state_path": "/tmp/smart-gateway-edge-im-notifier.json",
+    "send_existing_on_start": false,
+    "replay_recent_sec": 600.0,
+    "hardware_coalesce_wait_sec": 5.0,
+    "targets": [
+      {
+        "type": "openclaw",
+        "channel": "qqbot",
+        "account": "default",
+        "target": "REPLACE_WITH_QQBOT_GROUP_OR_USER_TARGET",
+        "dry_run": true
+      }
+    ]
+  }
+}

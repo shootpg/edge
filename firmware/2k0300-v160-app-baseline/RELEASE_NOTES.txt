@@ -1,0 +1,15 @@
+2K0300 99PI WiFi OpenWrt v160 app baseline release
+Generated: 2026-07-01 23:47:03 +0800
+
+Baseline:
+- v160 eMMC rootfs/overlay install.
+- FIT: non-initramfs vmlinux, root=/dev/mmcblk0p2 rootwait rw.
+- eMMC layout: p1 256MiB ext4 OWRTBOOT, p2 ext4 rootfs/overlay.
+- AIC/WiFi/DTS/PHY/network high-throughput path intentionally unchanged from v160 baseline.
+
+Release rootfs delta from original v160 rootfs:
+- LuCI status temperature unit changed from C to °C.
+- First boot uci-defaults sets system.@system[0].conloglevel=4.
+
+Known note:
+- Kernel source has thermal normal trace downgraded to pr_debug in the working tree, but the included verified v160 FIT is the already-tested kernel artifact. Runtime conloglevel=4 suppresses info/debug console spam for this packaged baseline.

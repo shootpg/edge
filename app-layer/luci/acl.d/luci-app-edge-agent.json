@@ -1,0 +1,23 @@
+{
+	"luci-app-edge-agent": {
+		"description": "Grant read access to 2K0300 edge-agent status",
+		"read": {
+			"file": {
+				"/usr/libexec/edge-agent-status": [ "exec" ],
+				"/usr/libexec/edge-agent-fast-status": [ "exec" ],
+				"/usr/libexec/edge-agent-command": [ "exec" ],
+				"/usr/libexec/edge-agent-iot-status": [ "exec" ],
+				"/usr/libexec/luci-2k0300-status": [ "exec" ],
+				"/sys/class/thermal/thermal_zone0/temp": [ "read" ]
+			},
+			"ubus": {
+				"file": [ "exec", "read" ],
+				"iwinfo": [ "assoclist", "info" ],
+				"luci-rpc": [ "getDHCPLeases", "getHostHints" ],
+				"network.device": [ "status" ],
+				"network.interface": [ "dump" ],
+				"system": [ "board", "info" ]
+			}
+		}
+	}
+}

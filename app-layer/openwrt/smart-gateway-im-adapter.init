@@ -1,0 +1,33 @@
+#!/bin/sh /etc/rc.common
+
+START=97
+STOP=10
+USE_PROCD=1
+
+APP_DIR="${APP_DIR:-/root/app-layer}"
+CONFIG_PATH="${CONFIG_PATH:-/etc/edge-agent/im-adapter.json}"
+PYTHON_BIN="${PYTHON_BIN:-/usr/bin/python3}"
+
+start_service() {
+	[ -d "$APP_DIR" ] || {
+		echo "im-adapter app dir missing: $APP_DIR" >&2
+		return 1
+	}
+	[ -f "$CONFIG_PATH" ] || {
+		echo "im-adapter config missing: $CONFIG_PATH" >&2
+		return 1
+	}
+
+	procd_open_instance
+	procd_set_param command /bin/sh -c "cd '$APP_DIR' && exec '$PYTHON_BIN' -m im_adapter --config '$CONFIG_PATH'"
+	procd_set_param env PYTHONPATH="$APP_DIR"
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+reload_service() {
+	stop
+	start
+}

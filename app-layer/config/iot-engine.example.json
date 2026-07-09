@@ -1,0 +1,11 @@
+{
+  "db_path": "/tmp/edge-agent/iot.sqlite3",
+  "mqtt_host": "192.0.2.20",
+  "mqtt_port": 1883,
+  "mqtt_client_id": "2k0300-iot-engine",
+  "sensor_topic": "2k0300/iot/sensors/#",
+  "alert_topic": "2k0300/iot/alerts",
+  "window_size": 5,
+  "max_delta": 20.0,
+  "high_threshold": 80.0
+}

@@ -1,0 +1,161 @@
+#!/bin/sh
+set -eu
+
+APP_DIR="${APP_DIR:-/root/app-layer}"
+CONFIG_PATH="${CONFIG_PATH:-/etc/edge-agent/config.json}"
+
+cd "$APP_DIR"
+export PYTHONPATH="$APP_DIR"
+
+exec /usr/bin/python3 - "$CONFIG_PATH" "$@" <<'PY'
+import json
+import os
+import shutil
+import sys
+import time
+from pathlib import Path
+
+from edge_agent.commands import CommandDispatcher
+from edge_agent.config import load_config
+
+config_path = sys.argv[1]
+action = sys.argv[2] if len(sys.argv) > 2 else ""
+values = sys.argv[3:]
+value = values[0] if values else ""
+if action not in {
+    "block_ip",
+    "unblock_ip",
+    "disconnect_wifi",
+    "network_audit",
+    "cpu_status",
+    "set_control_mode",
+    "device_monitor_status",
+    "set_device_monitor",
+    "list_device_events",
+    "hardware_status",
+    "set_hardware_monitor",
+    "set_hardware_output",
+    "list_hardware_events",
+}:
+    raise SystemExit("unsupported action")
+
+def set_control_mode(path: str, mode: str) -> dict:
+    normalized = mode.strip().lower()
+    if normalized in {"simulate", "simulation", "dry_run", "dry-run", "mock", "true", "1"}:
+        dry_run = True
+        label = "simulate"
+    elif normalized in {"real", "live", "execute", "false", "0"}:
+        dry_run = False
+        label = "real"
+    else:
+        raise SystemExit("unsupported control mode")
+
+    config_file = Path(path)
+    raw = json.loads(config_file.read_text(encoding="utf-8"))
+    raw.setdefault("runtime", {})["dry_run"] = dry_run
+    backup = config_file.with_name(config_file.name + ".before-mode-%d" % int(time.time()))
+    shutil.copy2(config_file, backup)
+    tmp = config_file.with_suffix(config_file.suffix + ".tmp")
+    tmp.write_text(json.dumps(raw, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, config_file)
+    os.system("/etc/init.d/edge-agent restart >/dev/null 2>&1 || true")
+    return {
+        "ok": True,
+        "command": action,
+        "mode": label,
+        "dry_run": dry_run,
+        "backup": str(backup),
+        "message": "control mode switched",
+    }
+
+if action == "set_control_mode":
+    print(json.dumps(set_control_mode(config_path, value), ensure_ascii=False, sort_keys=True))
+    raise SystemExit(0)
+
+import ipaddress
+
+args = {}
+if action in {"block_ip", "unblock_ip", "disconnect_wifi"}:
+    ipaddress.ip_address(value)
+    args["ip"] = value
+if action == "disconnect_wifi":
+    args["ban_time"] = 60000
+if action in {"device_monitor_status", "list_device_events"}:
+    if value:
+        args["limit"] = int(value)
+if action == "cpu_status":
+    if value:
+        args["sample_sec"] = float(value)
+    if len(values) > 1:
+        args["process_limit"] = int(values[1])
+if action in {"hardware_status", "list_hardware_events"}:
+    if value:
+        args["limit"] = int(value)
+if action == "set_device_monitor":
+    if not value:
+        raise SystemExit("set_device_monitor requires enable, disable, or JSON args")
+    normalized = value.strip().lower()
+    if normalized in {"enable", "enabled", "on", "true", "1"}:
+        args["enabled"] = True
+    elif normalized in {"disable", "disabled", "off", "false", "0"}:
+        args["enabled"] = False
+    elif value.startswith("{"):
+        decoded = json.loads(value)
+        if not isinstance(decoded, dict):
+            raise SystemExit("set_device_monitor JSON must be an object")
+        args.update(decoded)
+    elif value in {"grace_sec", "poll_interval_sec"} and len(values) > 1:
+        args[value] = float(values[1])
+    else:
+        raise SystemExit("unsupported set_device_monitor argument")
+if action == "set_hardware_monitor":
+    if not value:
+        raise SystemExit("set_hardware_monitor requires enable, disable, auto, manual, control_on, control_off, or JSON args")
+    normalized = value.strip().lower()
+    if normalized in {"enable", "enabled", "on", "true", "1"}:
+        args["enabled"] = True
+    elif normalized in {"disable", "disabled", "off", "false", "0"}:
+        args["enabled"] = False
+    elif normalized in {"auto", "manual"}:
+        args["mode"] = normalized
+    elif normalized in {"control_on", "control-enable", "control_enable"}:
+        args["control_enabled"] = True
+    elif normalized in {"control_off", "control-disable", "control_disable"}:
+        args["control_enabled"] = False
+    elif value.startswith("{"):
+        decoded = json.loads(value)
+        if not isinstance(decoded, dict):
+            raise SystemExit("set_hardware_monitor JSON must be an object")
+        args.update(decoded)
+    elif value == "temp_reader" and len(values) > 1:
+        args[value] = values[1]
+    elif value in {"poll_interval_sec", "fan_on_temp_milli_c", "fan_off_temp_milli_c", "alarm_on_temp_milli_c", "alarm_off_temp_milli_c"} and len(values) > 1:
+        args[value] = float(values[1]) if value == "poll_interval_sec" else int(values[1])
+    else:
+        raise SystemExit("unsupported set_hardware_monitor argument")
+if action == "set_hardware_output":
+    if not value:
+        raise SystemExit("set_hardware_output requires on/off")
+    normalized = value.strip().lower()
+    if normalized not in {"on", "off", "1", "0", "true", "false"}:
+        raise SystemExit("set_hardware_output requires on/off")
+    args["target"] = "relay"
+    args["on"] = normalized in {"on", "1", "true"}
+    if len(values) > 1:
+        target = values[1].strip().lower()
+        if target not in {"relay", "fan", "alarm"}:
+            raise SystemExit("set_hardware_output target must be relay, fan, or alarm")
+        args["target"] = target
+
+payload = {
+    "request_id": "luci-%s-%d" % (action, int(time.time())),
+    "source": "luci-smart-gateway-edge",
+    "command": action,
+    "args": args,
+}
+response = CommandDispatcher(load_config(config_path)).dispatch(payload)
+print(json.dumps(response, ensure_ascii=False, sort_keys=True))
+if action in {"set_device_monitor", "set_hardware_monitor"} and response.get("ok"):
+    os.system("/etc/init.d/edge-agent restart >/dev/null 2>&1 || true")
+raise SystemExit(0 if response.get("ok") else 1)
+PY

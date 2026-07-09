@@ -1,0 +1,92 @@
+#!/bin/sh
+set -eu
+
+TAG="smart-gateway-lan-repair"
+LOCK="/tmp/smart-gateway-lan-repair.lock"
+
+log() {
+	logger -t "${TAG}" "$*"
+}
+
+prefix_from_netmask() {
+	case "$1" in
+		255.255.255.0) echo 24 ;;
+		255.255.0.0) echo 16 ;;
+		255.0.0.0) echo 8 ;;
+		*) echo 24 ;;
+	esac
+}
+
+ensure_brlan() {
+	local ipaddr netmask prefix
+
+	[ "$(uci -q get network.lan.device)" = "br-lan" ] || return 0
+
+	if [ ! -d /sys/class/net/br-lan ]; then
+		ip link add name br-lan type bridge >/dev/null 2>&1 || {
+			log "failed to create br-lan"
+			return 1
+		}
+		log "created missing br-lan"
+	fi
+
+	if [ -d /sys/class/net/phy0-ap0 ]; then
+		ip link set phy0-ap0 up >/dev/null 2>&1 || true
+		ip link set phy0-ap0 master br-lan >/dev/null 2>&1 || true
+	fi
+
+	ip link set br-lan up >/dev/null 2>&1 || true
+
+	ipaddr="$(uci -q get network.lan.ipaddr || true)"
+	netmask="$(uci -q get network.lan.netmask || true)"
+	[ -n "${ipaddr}" ] || ipaddr="192.0.2.1"
+
+	case "${ipaddr}" in
+		*/*) ip addr replace "${ipaddr}" dev br-lan >/dev/null 2>&1 || true ;;
+		*)
+			prefix="$(prefix_from_netmask "${netmask}")"
+			ip addr replace "${ipaddr}/${prefix}" dev br-lan >/dev/null 2>&1 || true
+			;;
+	esac
+}
+
+ensure_dhcp_range() {
+	local ipaddr conf_dir marker range_start range_limit range_end
+
+	ipaddr="$(uci -q get network.lan.ipaddr || true)"
+	[ -n "${ipaddr}" ] || ipaddr="192.0.2.1"
+	[ "${ipaddr}" = "192.0.2.1" ] || {
+		log "skip DHCP repair for unexpected lan ip ${ipaddr}"
+		return 0
+	}
+
+	range_start="192.0.2.100"
+	range_limit="$(uci -q get dhcp.lan.limit || true)"
+	[ -n "${range_limit}" ] || range_limit=150
+	range_end="192.0.2.249"
+	marker="99-smart-gateway-lan-dhcp.conf"
+
+	for conf_dir in $(sed -n 's/^conf-dir=//p' /var/etc/dnsmasq.conf.* 2>/dev/null | cut -d, -f1); do
+		[ -n "${conf_dir}" ] || continue
+		mkdir -p "${conf_dir}"
+		cat > "${conf_dir}/${marker}" <<EOF
+dhcp-range=set:lan,${range_start},${range_end},255.255.255.0,12h
+dhcp-option=tag:lan,option:router,${ipaddr}
+dhcp-option=tag:lan,option:dns-server,${ipaddr}
+EOF
+	done
+}
+
+main() {
+	mkdir "${LOCK}" 2>/dev/null || exit 0
+	trap 'rmdir "${LOCK}" 2>/dev/null || true' EXIT
+
+	ensure_brlan
+	ensure_dhcp_range
+	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+	/etc/init.d/firewall reload >/dev/null 2>&1 || true
+
+	log "br-lan repair applied"
+}
+
+main "$@"

@@ -1,0 +1,21 @@
+{
+  "parser": {
+    "mode": "rules",
+    "fallback_to_rules": true,
+    "llm": {
+      "endpoint": "",
+      "api_key_env": "OPENCLAW_LLM_API_KEY",
+      "model": "",
+      "timeout_sec": 8.0
+    }
+  },
+  "mqtt": {
+    "host": "192.0.2.20",
+    "port": 1883,
+    "client_id": "openclaw-adapter-vm",
+    "keepalive": 60,
+    "command_topic": "2k0300/edge/commands",
+    "response_topic": "2k0300/edge/responses"
+  }
+}
+

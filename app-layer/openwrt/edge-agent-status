@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+APP_DIR="${APP_DIR:-/root/app-layer}"
+CONFIG_PATH="${CONFIG_PATH:-/etc/edge-agent/config.json}"
+TAIL="${1:-5}"
+
+cd "$APP_DIR"
+export PYTHONPATH="$APP_DIR"
+exec /usr/bin/python3 -m edge_agent --config "$CONFIG_PATH" state --tail "$TAIL"

@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+APP_DIR="${APP_DIR:-/root/app-layer}"
+CONFIG_PATH="${CONFIG_PATH:-/etc/edge-agent/iot-engine.json}"
+DB_PATH="${DB_PATH:-/tmp/edge-agent/iot.sqlite3}"
+LIMIT="${1:-20}"
+
+cd "$APP_DIR"
+export PYTHONPATH="$APP_DIR"
+if [ -f "$CONFIG_PATH" ]; then
+	exec /usr/bin/python3 -m iot_engine --config "$CONFIG_PATH" summary --limit "$LIMIT"
+fi
+exec /usr/bin/python3 -m iot_engine --db-path "$DB_PATH" summary --limit "$LIMIT"
